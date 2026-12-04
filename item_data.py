@@ -26,9 +26,12 @@ _ITEM_IDS = (
     "bonsai_clay",
     "bonsai",
     "hemp",
-    "bucket",
     "clay",
     "glass",
+    "glass_bottle",
+    "glass_bottle_water",
+    "glass_bottle_sap",
+    "glass_bottle_rubber",
     "ingot_aluminum",
     "ingot_bronze",
     "ingot_chromium",
@@ -37,13 +40,14 @@ _ITEM_IDS = (
     "ingot_nickel",
     "ingot_tin",
     "ingot_steel",
+    "iron_gear",
+    "conveyor",
     "copper_powder",
     "tin_powder",
     "bronze_plate",
     "crafting_hammer",
     "crafting_mortar",
     "wrench",
-    "water",
     "wood",
 )
 
@@ -56,6 +60,10 @@ ITEM_PROPERTIES.update({
     "iron_ore": ItemProperties(smeltable=True, smelt_result="ingot_iron"),
     "copper_ore": ItemProperties(smeltable=True, smelt_result="ingot_copper"),
     "tin_ore": ItemProperties(smeltable=True, smelt_result="ingot_tin"),
+    "glass_bottle_sap": ItemProperties(
+        smeltable=True,
+        smelt_result="glass_bottle_rubber",
+    ),
 })
 
 DEFAULT_ITEM_PROPERTIES = ItemProperties()

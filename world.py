@@ -163,22 +163,39 @@ class Furnace:
         return False
 
     def update(self, delta_time):
+        output_blocked = False
         if self.fuel_items and self.smelt_queue:
             self.burning = True
-            self.smelt_timer += delta_time
+            next_result = self.get_smelt_result(self.smelt_queue[0])
+            output_accepts_result = (
+                not self.output_items
+                or all(item == next_result for item in self.output_items)
+            )
+            output_blocked = not output_accepts_result
+            if output_accepts_result:
+                self.smelt_timer += delta_time
+
             while (
-                self.smelt_timer >= 1
+                output_accepts_result
+                and self.smelt_timer >= 1
                 and self.fuel_items
                 and self.smelt_queue
             ):
+                item = self.smelt_queue[0]
+                result = self.get_smelt_result(item)
+                if self.output_items and any(
+                    output != result for output in self.output_items
+                ):
+                    output_blocked = True
+                    break
+
                 self.smelt_timer -= 1
                 self.fuel_items.pop(0)
-                item = self.smelt_queue.pop(0)
-                result = self.get_smelt_result(item)
+                self.smelt_queue.pop(0)
                 if result is not None:
                     self.output_items.append(result)
 
-        self.burning = bool(self.fuel_items)
+        self.burning = bool(self.fuel_items) and not output_blocked
         if not self.fuel_items or not self.smelt_queue:
             self.smelt_timer = 0.0
 

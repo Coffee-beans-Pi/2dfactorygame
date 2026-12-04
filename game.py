@@ -151,6 +151,16 @@ class Game:
                     if bonsai is not None and bonsai.dirt_filled:
                         self.inventory.add("dirt", bonsai.SOIL_AMOUNT)
                 return
+            if (
+                tile.bonsai is not None
+                and tile.bonsai.grown
+                and selected_item == "glass_bottle"
+            ):
+                self._collect_bottle_liquid(
+                    "glass_bottle_sap",
+                    screen_position,
+                )
+                return
             self._handle_bonsai_click(tile, screen_position)
             return
 
@@ -169,9 +179,12 @@ class Game:
         if tile.machine is not None and selected_item != "pickaxe":
             return
 
-        if selected_item == "bucket":
-            if tile.kind == "water":
-                self._collect_resource("water", screen_position)
+        if tile.kind == "water":
+            if selected_item == "glass_bottle":
+                self._collect_bottle_liquid(
+                    "glass_bottle_water",
+                    screen_position,
+                )
             return
 
         object_kind = PLACEABLE_OBJECTS.get(selected_item)
@@ -185,8 +198,6 @@ class Game:
                 )
             return
 
-        if tile.kind == "water":
-            return
         if selected_item == "pickaxe":
             self._harvest_tile(tile.kind, screen_position)
 
@@ -446,6 +457,13 @@ class Game:
     def _collect_resource(self, resource, screen_position):
         self.inventory.add(resource)
         self._spawn_item_effect(resource, screen_position)
+
+    def _collect_bottle_liquid(self, bottled_liquid, screen_position):
+        selected_index = self.hotbar.selected_index
+        if self.hotbar.remove_from_slot(selected_index, 1) is None:
+            return
+        self.inventory.add(bottled_liquid)
+        self._spawn_item_effect(bottled_liquid, screen_position)
 
     def _handle_crafting_click(self, screen_position):
         mouse_x, mouse_y = screen_position
