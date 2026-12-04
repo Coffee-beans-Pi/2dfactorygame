@@ -39,112 +39,44 @@ class Renderer:
         self.screen = screen
         asset_dir = Path(__file__).parent / "assets"
         item_dir = asset_dir / "spr_items"
+        item_sprite_names = {
+            "pickaxe": "pickaxe_stone",
+            "dirt": "dirt",
+            "stone": "rock",
+            "sand": "sand",
+            "sapling": "sapring",
+            "seed": "seed",
+            "twig": "stick",
+            "clay": "clay",
+            "bonsai": "bonsai",
+            "bonsai_clay": "bonsai_clay",
+            "glass": "glass",
+            "glass_bottle": "glass_bottle",
+            "glass_bottle_water": "glass_bottle_water",
+            "glass_bottle_sap": "glass_bottle_sap",
+            "conveyor": "conveyor",
+            "iron_ore": "raw_iron",
+            "copper_ore": "raw_copper",
+            "tin_ore": "raw_tin",
+            "ingot_aluminum": "ingot_aluminum",
+            "ingot_bronze": "ingot_bronze",
+            "ingot_chromium": "ingot_chromium",
+            "ingot_copper": "ingot_copper",
+            "ingot_iron": "ingot_iron",
+            "ingot_nickel": "ingot_nickel",
+            "ingot_tin": "ingot_tin",
+            "furnace": "furnace",
+            "crafting_hammer": "hammer",
+            "wrench": "wrench",
+        }
         self.item_images = {
-            "pickaxe": pygame.transform.scale_by(
+            item: pygame.transform.scale_by(
                 pygame.image.load(
-                    item_dir / "item_pickaxe_stone.png"
-                ).convert_alpha(), 2
-            ),
-            "dirt": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_dirt.png"
-                ).convert_alpha(), 2
-            ),
-            "stone": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_rock.png"
-                ).convert_alpha(), 2
-            ),
-            "sand": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_sand.png"
-                ).convert_alpha(), 2
-            ),
-            "clay": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_clay.png"
-                ).convert_alpha(), 2
-            ),
-            "water": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_water.png"
-                ).convert_alpha(), 2
-            ),
-            "bonsai": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_bonsai.png"
-                ).convert_alpha(), 2
-            ),
-            "bonsai_clay": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_bonsai_clay.png"
-                ).convert_alpha(), 2
-            ),
-            "glass": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_glass.png"
-                ).convert_alpha(), 2
-            ),
-            "iron_ore": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_raw_iron.png"
-                ).convert_alpha(), 2
-            ),
-            "copper_ore": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_raw_copper.png"
-                ).convert_alpha(), 2
-            ),
-            "tin_ore": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_raw_tin.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_aluminum": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_aluminum.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_bronze": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_bronze.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_chromium": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_chromium.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_copper": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_copper.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_iron": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_iron.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_nickel": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_nickel.png"
-                ).convert_alpha(), 2
-            ),
-            "ingot_tin": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_ingot_tin.png"
-                ).convert_alpha(), 2
-            ),
-            "furnace": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_furnace.png"
-                ).convert_alpha(), 2
-            ),
-            "wrench": pygame.transform.scale_by(
-                pygame.image.load(
-                    item_dir / "item_wrench.png"
-                ).convert_alpha(), 2
-            ),
+                    item_dir / f"item_{sprite_name}.png"
+                ).convert_alpha(),
+                2,
+            )
+            for item, sprite_name in item_sprite_names.items()
         }
         self.item_images["bronze_furnace"] = self.item_images["furnace"]
         block_dir = asset_dir / "spr_blocks"
@@ -153,6 +85,7 @@ class Renderer:
             "rock": "stone",
             "sand": "sand",
             "water": "water",
+            "dirt": "dirt",
         }
         self.block_images = {
             kind: pygame.image.load(
@@ -160,6 +93,33 @@ class Renderer:
             ).convert_alpha()
             for kind, sprite_name in block_sprite_names.items()
         }
+        self.bonsai_images = {
+            "empty": self.item_images["bonsai"],
+            "dirt_filled": pygame.transform.scale_by(
+                pygame.image.load(
+                    item_dir / "item_bonsai_dirtfilled.png"
+                ).convert_alpha(),
+                2,
+            ),
+            "planted": pygame.transform.scale_by(
+                pygame.image.load(
+                    item_dir / "item_bonsai_sapling.png"
+                ).convert_alpha(),
+                2,
+            ),
+            "grown": pygame.transform.scale_by(
+                pygame.image.load(
+                    item_dir / "item_bonsai_woodmatured.png"
+                ).convert_alpha(),
+                2,
+            ),
+        }
+        furnace_burning_path = block_dir / "spr_block_furnace_burning.png"
+        self.burning_furnace_image = (
+            pygame.image.load(furnace_burning_path).convert_alpha()
+            if furnace_burning_path.is_file()
+            else None
+        )
         self.object_images = {
             object_kind: pygame.image.load(
                 block_dir / f"spr_block_{object_kind}.png"
@@ -201,6 +161,15 @@ class Renderer:
             camera.y,
             camera.zoom,
             world.render_revision,
+            tuple(machine.burning for machine in world.machines),
+            tuple(
+                (
+                    bonsai.dirt_filled,
+                    bonsai.planted_item,
+                    bonsai.grown,
+                )
+                for bonsai in world.bonsais
+            ),
         )
         if cache_key != self.world_surface_key:
             self.world_surface = pygame.Surface(
@@ -267,7 +236,22 @@ class Renderer:
                     (screen_x + tile_pixels, screen_y + tile_pixels),
                     1,
                 )
-                object_image = self.object_images.get(tile.placed_object)
+                object_image = None
+                if tile.machine is not None and tile.machine.burning:
+                    object_image = self.burning_furnace_image
+                if tile.bonsai is not None:
+                    bonsai = tile.bonsai
+                    if bonsai.grown:
+                        bonsai_state = "grown"
+                    elif bonsai.planted_item is not None:
+                        bonsai_state = "planted"
+                    elif bonsai.dirt_filled:
+                        bonsai_state = "dirt_filled"
+                    else:
+                        bonsai_state = "empty"
+                    object_image = self.bonsai_images[bonsai_state]
+                if object_image is None:
+                    object_image = self.object_images.get(tile.placed_object)
                 if object_image is not None:
                     object_size = (tile_pixels, tile_pixels)
                     object_cache_key = (tile.placed_object, object_size)
@@ -780,7 +764,6 @@ class Renderer:
             "seed": "Se",
             "tin_ore": "Sn",
             "twig": "Tw",
-            "water": "Wa",
             "wood": "Wo",
         }
         label = icon_labels.get(item, ITEM_NAMES.get(item, item.title())[:2])
