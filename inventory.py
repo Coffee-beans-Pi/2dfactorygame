@@ -2,6 +2,29 @@ class Inventory:
     def __init__(self):
         self.items = {}
 
+    def to_dict(self):
+        return {"items": dict(self.items)}
+
+    @classmethod
+    def from_dict(cls, data):
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("items"), dict)
+        ):
+            raise ValueError("Inventory save data is invalid.")
+        items = data["items"]
+        if any(
+            not isinstance(item, str)
+            or not isinstance(count, int)
+            or isinstance(count, bool)
+            or count < 1
+            for item, count in items.items()
+        ):
+            raise ValueError("Inventory save data has an invalid stack.")
+        inventory = cls()
+        inventory.items = dict(items)
+        return inventory
+
     def add(self, item, amount=1):
         self.items[item] = self.items.get(item, 0) + amount
 
@@ -26,6 +49,56 @@ class Hotbar:
         self.counts = [1, 0, 0, 0, 0, 0, 0, 0, 0]
         self.pickaxe_tier = 1
         self.selected_index = 0
+
+    def to_dict(self):
+        return {
+            "slots": list(self.slots),
+            "counts": list(self.counts),
+            "pickaxe_tier": self.pickaxe_tier,
+            "selected_index": self.selected_index,
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("Hotbar save data is invalid.")
+        slots = data.get("slots")
+        counts = data.get("counts")
+        pickaxe_tier = data.get("pickaxe_tier")
+        selected_index = data.get("selected_index")
+        if (
+            not isinstance(slots, list)
+            or len(slots) != 9
+            or not isinstance(counts, list)
+            or len(counts) != 9
+            or any(
+                item is not None and not isinstance(item, str)
+                for item in slots
+            )
+            or any(
+                not isinstance(count, int)
+                or isinstance(count, bool)
+                or count < 0
+                for count in counts
+            )
+            or any(
+                (item is None) != (count == 0)
+                for item, count in zip(slots, counts)
+            )
+            or not isinstance(pickaxe_tier, int)
+            or isinstance(pickaxe_tier, bool)
+            or pickaxe_tier < 1
+            or not isinstance(selected_index, int)
+            or isinstance(selected_index, bool)
+            or not 0 <= selected_index < 9
+        ):
+            raise ValueError("Hotbar save data has an invalid slot.")
+        hotbar = cls()
+        hotbar.slots = list(slots)
+        hotbar.counts = list(counts)
+        hotbar.pickaxe_tier = pickaxe_tier
+        hotbar.selected_index = selected_index
+        return hotbar
 
     def selected_item(self):
         return self.slots[self.selected_index]

@@ -8,6 +8,7 @@ Recipe = namedtuple(
 )
 
 RECIPES = (
+    Recipe("chest", 1, (("wood", 8),)),
     Recipe("furnace", 1, (("stone", 8),)),
     Recipe("wrench", 1, (("ingot_copper", 4),)),
     Recipe("glass_bottle", 3, (("glass", 1),)),
@@ -63,6 +64,7 @@ ITEM_NAMES = {
     "bonsai_clay": "Unfired Bonsai",
     "bronze_furnace": "Bronze Furnace",
     "bronze_plate": "Bronze Plate",
+    "chest": "Chest",
     "coal_ore": "Coal Ore",
     "clay": "Clay",
     "copper_ore": "Copper Ore",

@@ -1,9 +1,18 @@
+from datetime import datetime
 from pathlib import Path
 
 import pygame
 
 from settings import (
     BACKGROUND_COLOR,
+    CHEST_UI_CHEST_Y,
+    CHEST_UI_HEIGHT,
+    CHEST_UI_HOTBAR_Y,
+    CHEST_UI_INVENTORY_Y,
+    CHEST_UI_SLOT_GAP,
+    CHEST_UI_SLOT_SIZE,
+    CHEST_UI_SLOT_X,
+    CHEST_UI_WIDTH,
     CRAFTING_MARGIN,
     CRAFTING_ROW_HEIGHT,
     CRAFTING_ROW_WIDTH,
@@ -32,6 +41,12 @@ from settings import (
     UI_SLOT_COLOR,
 )
 from recipes import ITEM_NAMES, get_craftable_recipes
+from save_system import SAVE_SLOT_COUNT
+from settings_menu import (
+    get_button_rects,
+    get_confirmation_rects,
+    get_panel_rect,
+)
 
 
 class Renderer:
@@ -129,6 +144,12 @@ class Renderer:
         }
         if "furnace" in self.object_images:
             self.object_images["bronze_furnace"] = self.object_images["furnace"]
+        self.conveyor_images = {
+            frame: pygame.image.load(
+                block_dir / f"spr_block_conveyor_{frame}.png"
+            ).convert_alpha()
+            for frame in range(1, 5)
+        }
         self.scaled_block_images = {}
         self.scaled_object_images = {}
         self.world_surface = None
@@ -144,31 +165,200 @@ class Renderer:
         else:
             self._draw_hovered_tile(game.world, game.camera)
             self._draw_hotbar(game.hotbar)
+            self._draw_wrench_direction_hint(game)
         if game.machine_ui_position is not None:
             tile = game.world.get_tile(*game.machine_ui_position)
             if tile is not None and tile.machine is not None:
                 self._draw_furnace_ui(tile.machine, game)
+        if game.chest_ui_position is not None:
+            tile = game.world.get_tile(*game.chest_ui_position)
+            if tile is not None and tile.chest is not None:
+                self._draw_chest_ui(tile.chest, game)
+        if game.world.warning_message is not None:
+            self._draw_warning(game.world.warning_message)
         if game.cursor_item is not None:
             self._draw_cursor_item(game.cursor_item, game.cursor_count)
         self._draw_item_effects(game.item_effects)
+        if game.settings_menu_open:
+            self._draw_settings_menu(game)
         pygame.display.flip()
+
+    def _draw_settings_menu(self, game):
+        screen_size = self.screen.get_size()
+        veil = pygame.Surface(screen_size, pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 185))
+        self.screen.blit(veil, (0, 0))
+
+        panel = get_panel_rect(screen_size)
+        pygame.draw.rect(self.screen, INVENTORY_PANEL_COLOR, panel)
+        pygame.draw.rect(
+            self.screen,
+            INVENTORY_PANEL_BORDER_COLOR,
+            panel,
+            2,
+        )
+        title_by_screen = {
+            "main": "Settings",
+            "save": "Save Game",
+            "load": "Load Game",
+            "key_config": "Key Configuration",
+        }
+        title = self.count_font.render(
+            title_by_screen[game.settings_screen],
+            True,
+            HOVER_COLOR,
+        )
+        self.screen.blit(
+            title,
+            (panel.centerx - title.get_width() // 2, panel.y + 24),
+        )
+
+        if game.settings_screen == "key_config":
+            placeholder = self.count_font.render(
+                "Key configuration is not available yet.",
+                True,
+                HOVER_COLOR,
+            )
+            self.screen.blit(
+                placeholder,
+                (
+                    panel.centerx - placeholder.get_width() // 2,
+                    panel.y + 170,
+                ),
+            )
+
+        labels = {
+            "resume": "Resume",
+            "save": "Save",
+            "load": "Load",
+            "key_config": "Key Configuration",
+            "back": "Back",
+        }
+        if game.settings_screen in ("save", "load"):
+            for slot in range(1, SAVE_SLOT_COUNT + 1):
+                info = game._settings_slot_info(slot)
+                labels[f"slot_{slot}"] = self._get_save_slot_label(info, slot)
+
+        mouse_position = pygame.mouse.get_pos()
+        for button_id, rect in get_button_rects(
+            screen_size,
+            game.settings_screen,
+        ).items():
+            hovered = rect.collidepoint(mouse_position)
+            button_color = (90, 90, 90) if hovered else UI_SLOT_COLOR
+            pygame.draw.rect(self.screen, button_color, rect)
+            pygame.draw.rect(self.screen, UI_BORDER_COLOR, rect, 1)
+            label = self.count_font.render(
+                labels[button_id],
+                True,
+                HOVER_COLOR,
+            )
+            self.screen.blit(
+                label,
+                (
+                    rect.centerx - label.get_width() // 2,
+                    rect.centery - label.get_height() // 2,
+                ),
+            )
+
+        if game.settings_message:
+            message = self.count_font.render(
+                game.settings_message,
+                True,
+                HOVER_COLOR,
+            )
+            message_rect = message.get_rect(
+                center=(panel.centerx, panel.bottom - 24)
+            )
+            self.screen.blit(message, message_rect)
+
+        if game.confirmation_action is not None:
+            self._draw_settings_confirmation(game, screen_size)
+
+    @staticmethod
+    def _get_save_slot_label(info, slot):
+        if info is None or not info["exists"]:
+            return f"Slot {slot} - Empty"
+        if not info["valid"]:
+            return f"Slot {slot} - Invalid save"
+        try:
+            saved_at = datetime.fromisoformat(info["saved_at"])
+            date_label = saved_at.astimezone().strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            date_label = "Date unavailable"
+        return f"Slot {slot} - {date_label}"
+
+    def _draw_settings_confirmation(self, game, screen_size):
+        veil = pygame.Surface(screen_size, pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 175))
+        self.screen.blit(veil, (0, 0))
+        panel, buttons = get_confirmation_rects(screen_size)
+        pygame.draw.rect(self.screen, INVENTORY_PANEL_COLOR, panel)
+        pygame.draw.rect(
+            self.screen,
+            INVENTORY_PANEL_BORDER_COLOR,
+            panel,
+            2,
+        )
+        slot = game.confirmation_slot
+        if game.confirmation_action == "save":
+            lines = (f"Overwrite save slot {slot}?",)
+        else:
+            lines = (
+                f"Load save slot {slot}?",
+                "Unsaved progress will be lost.",
+            )
+        for index, line in enumerate(lines):
+            text = self.count_font.render(line, True, HOVER_COLOR)
+            self.screen.blit(
+                text,
+                (
+                    panel.centerx - text.get_width() // 2,
+                    panel.y + 42 + index * 30,
+                ),
+            )
+
+        mouse_position = pygame.mouse.get_pos()
+        for button_id, rect in buttons.items():
+            color = (
+                (90, 90, 90)
+                if rect.collidepoint(mouse_position)
+                else UI_SLOT_COLOR
+            )
+            pygame.draw.rect(self.screen, color, rect)
+            pygame.draw.rect(self.screen, UI_BORDER_COLOR, rect, 1)
+            label = self.count_font.render(
+                "Confirm" if button_id == "confirm" else "Cancel",
+                True,
+                HOVER_COLOR,
+            )
+            self.screen.blit(
+                label,
+                (
+                    rect.centerx - label.get_width() // 2,
+                    rect.centery - label.get_height() // 2,
+                ),
+            )
 
     def _draw_world(self, world, camera):
         screen_size = self.screen.get_size()
         cache_key = (
+            id(world),
             screen_size,
             camera.x,
             camera.y,
             camera.zoom,
             world.render_revision,
-            tuple(machine.burning for machine in world.machines),
             tuple(
                 (
-                    bonsai.dirt_filled,
-                    bonsai.planted_item,
-                    bonsai.grown,
+                    placeable.kind,
+                    getattr(placeable, "burning", False),
+                    getattr(placeable, "dirt_filled", False),
+                    getattr(placeable, "planted_item", None),
+                    getattr(placeable, "grown", False),
+                    getattr(placeable, "animation_frame", None),
                 )
-                for bonsai in world.bonsais
+                for placeable in world.placeables
             ),
         )
         if cache_key != self.world_surface_key:
@@ -237,6 +427,10 @@ class Renderer:
                     1,
                 )
                 object_image = None
+                if tile.conveyor is not None:
+                    object_image = self.conveyor_images[
+                        tile.conveyor.animation_frame
+                    ]
                 if tile.machine is not None and tile.machine.burning:
                     object_image = self.burning_furnace_image
                 if tile.bonsai is not None:
@@ -251,10 +445,20 @@ class Renderer:
                         bonsai_state = "empty"
                     object_image = self.bonsai_images[bonsai_state]
                 if object_image is None:
-                    object_image = self.object_images.get(tile.placed_object)
+                    object_image = self.object_images.get(tile.object_kind)
                 if object_image is not None:
                     object_size = (tile_pixels, tile_pixels)
-                    object_cache_key = (tile.placed_object, object_size)
+                    direction = (
+                        tile.conveyor.direction
+                        if tile.conveyor is not None
+                        else None
+                    )
+                    object_cache_key = (
+                        tile.object_kind,
+                        direction,
+                        id(object_image),
+                        object_size,
+                    )
                     scaled_object = self.scaled_object_images.get(
                         object_cache_key
                     )
@@ -267,10 +471,226 @@ class Renderer:
                                 object_size,
                             )
                         )
+                        if direction is not None:
+                            scaled_object = pygame.transform.rotate(
+                                scaled_object,
+                                90 * (1 - direction),
+                            )
                         self.scaled_object_images[object_cache_key] = (
                             scaled_object
                         )
                     target.blit(scaled_object, (screen_x, screen_y))
+                if tile.chest is not None:
+                    chest_rect = pygame.Rect(
+                        screen_x + tile_pixels // 6,
+                        screen_y + tile_pixels // 4,
+                        tile_pixels * 2 // 3,
+                        tile_pixels // 2,
+                    )
+                    pygame.draw.rect(target, (145, 91, 42), chest_rect)
+                    pygame.draw.rect(target, (65, 42, 24), chest_rect, 2)
+                    pygame.draw.line(
+                        target,
+                        (215, 169, 79),
+                        (chest_rect.left, chest_rect.centery),
+                        (chest_rect.right, chest_rect.centery),
+                        2,
+                    )
+                if tile.conveyor is not None:
+                    if tile.conveyor.items:
+                        item = tile.conveyor.items[0]
+                        item_size = max(8, tile_pixels // 3)
+                        self._draw_item_icon(
+                            item,
+                            screen_x + (tile_pixels - item_size) // 2,
+                            screen_y + (tile_pixels - item_size) // 2,
+                            item_size,
+                            target=target,
+                        )
+
+    @staticmethod
+    def _draw_conveyor_direction(target, x, y, tile_pixels, direction):
+        center = (x + tile_pixels // 2, y + tile_pixels // 2)
+        offsets = ((1, 0), (0, 1), (-1, 0), (0, -1))
+        dx, dy = offsets[direction]
+        tip = (
+            center[0] + dx * tile_pixels // 3,
+            center[1] + dy * tile_pixels // 3,
+        )
+        base = (
+            center[0] - dx * tile_pixels // 6,
+            center[1] - dy * tile_pixels // 6,
+        )
+        perpendicular = (-dy, dx)
+        points = (
+            tip,
+            (
+                base[0] + perpendicular[0] * tile_pixels // 6,
+                base[1] + perpendicular[1] * tile_pixels // 6,
+            ),
+            (
+                base[0] - perpendicular[0] * tile_pixels // 6,
+                base[1] - perpendicular[1] * tile_pixels // 6,
+            ),
+        )
+        pygame.draw.polygon(target, (255, 230, 120), points)
+
+    def _draw_chest_ui(self, chest, game):
+        screen_width, screen_height = self.screen.get_size()
+        mouse_position = pygame.mouse.get_pos()
+        hovered_item = None
+        panel = pygame.Rect(
+            (screen_width - CHEST_UI_WIDTH) // 2,
+            (screen_height - CHEST_UI_HEIGHT) // 2,
+            CHEST_UI_WIDTH,
+            CHEST_UI_HEIGHT,
+        )
+        veil = pygame.Surface((screen_width, screen_height), pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 130))
+        self.screen.blit(veil, (0, 0))
+        pygame.draw.rect(self.screen, INVENTORY_PANEL_COLOR, panel)
+        pygame.draw.rect(
+            self.screen,
+            INVENTORY_PANEL_BORDER_COLOR,
+            panel,
+            2,
+        )
+        self.screen.blit(
+            self.count_font.render("Chest", True, HOVER_COLOR),
+            (panel.x + 16, panel.y + 12),
+        )
+        slot_step = CHEST_UI_SLOT_SIZE + CHEST_UI_SLOT_GAP
+        self._draw_container_label(
+            "Storage",
+            panel.x + CHEST_UI_SLOT_X,
+            panel.y + 30,
+        )
+        for index, stack in enumerate(chest.slots):
+            row, column = divmod(index, 9)
+            x = panel.x + CHEST_UI_SLOT_X + column * slot_step
+            y = panel.y + CHEST_UI_CHEST_Y + row * slot_step
+            slot_rect = pygame.Rect(
+                x,
+                y,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            self._draw_slot(x, y, CHEST_UI_SLOT_SIZE)
+            if stack is not None:
+                item, count = stack
+                self._draw_item_icon(item, x, y, CHEST_UI_SLOT_SIZE)
+                self._draw_stack_count(count, x, y)
+                if slot_rect.collidepoint(mouse_position):
+                    hovered_item = item
+
+        self._draw_container_label(
+            "Inventory",
+            panel.x + CHEST_UI_SLOT_X,
+            panel.y + CHEST_UI_INVENTORY_Y - 20,
+        )
+        inventory_items = list(game.inventory.items.items())
+        for index in range(INVENTORY_COLUMNS * INVENTORY_ROWS):
+            row, column = divmod(index, INVENTORY_COLUMNS)
+            x = panel.x + CHEST_UI_SLOT_X + column * slot_step
+            y = panel.y + CHEST_UI_INVENTORY_Y + row * slot_step
+            slot_rect = pygame.Rect(
+                x,
+                y,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            self._draw_slot(x, y, CHEST_UI_SLOT_SIZE)
+            if index < len(inventory_items):
+                item, count = inventory_items[index]
+                self._draw_item_icon(item, x, y, CHEST_UI_SLOT_SIZE)
+                self._draw_stack_count(count, x, y)
+                if slot_rect.collidepoint(mouse_position):
+                    hovered_item = item
+
+        self._draw_container_label(
+            "Hotbar",
+            panel.x + CHEST_UI_SLOT_X,
+            panel.y + CHEST_UI_HOTBAR_Y - 20,
+        )
+        for index, item in enumerate(game.hotbar.slots):
+            x = panel.x + CHEST_UI_SLOT_X + index * slot_step
+            y = panel.y + CHEST_UI_HOTBAR_Y
+            slot_rect = pygame.Rect(
+                x,
+                y,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            self._draw_slot(x, y, CHEST_UI_SLOT_SIZE)
+            if item is not None and slot_rect.collidepoint(mouse_position):
+                hovered_item = item
+            if index == game.hotbar.selected_index:
+                pygame.draw.rect(
+                    self.screen,
+                    HOVER_COLOR,
+                    (x, y, CHEST_UI_SLOT_SIZE, CHEST_UI_SLOT_SIZE),
+                    2,
+                )
+            if item is not None:
+                self._draw_item_icon(item, x, y, CHEST_UI_SLOT_SIZE)
+                self._draw_stack_count(game.hotbar.counts[index], x, y)
+        if hovered_item is not None:
+            self._draw_item_tooltip(hovered_item, mouse_position)
+
+    def _draw_container_label(self, label, x, y):
+        self.screen.blit(
+            self.count_font.render(label, True, HOVER_COLOR),
+            (x, y),
+        )
+
+    def _draw_wrench_direction_hint(self, game):
+        if game.hotbar.selected_item() != "wrench":
+            return
+        mouse_x, mouse_y = pygame.mouse.get_pos()
+        world_x, world_y = game.camera.screen_to_world(mouse_x, mouse_y)
+        tile = game.world.get_tile_at_world_position(world_x, world_y)
+        if tile is None or tile.machine is None:
+            return
+
+        tile_pixels = max(1, int(TILE_SIZE * game.camera.zoom))
+        screen_x, screen_y = game.camera.world_to_screen(
+            tile.x * TILE_SIZE,
+            tile.y * TILE_SIZE,
+        )
+        popup_size = max(24, tile_pixels // 2)
+        popup_rect = pygame.Rect(
+            screen_x + (tile_pixels - popup_size) // 2,
+            screen_y - popup_size - 4,
+            popup_size,
+            popup_size,
+        )
+        popup_rect.clamp_ip(self.screen.get_rect())
+        popup = pygame.Surface(
+            (popup_size, popup_size),
+            pygame.SRCALPHA,
+        )
+        popup.fill((25, 25, 25, 210))
+        self.screen.blit(popup, popup_rect)
+        pygame.draw.rect(self.screen, HOVER_COLOR, popup_rect, 1)
+        self._draw_conveyor_direction(
+            self.screen,
+            popup_rect.x,
+            popup_rect.y,
+            popup_size,
+            tile.machine.output_direction,
+        )
+
+    def _draw_warning(self, message):
+        text = self.count_font.render(message, True, HOVER_COLOR)
+        panel = pygame.Rect(
+            (self.screen.get_width() - text.get_width() - 24) // 2,
+            12,
+            text.get_width() + 24,
+            text.get_height() + 12,
+        )
+        pygame.draw.rect(self.screen, (150, 45, 38), panel)
+        pygame.draw.rect(self.screen, HOVER_COLOR, panel, 1)
+        self.screen.blit(text, (panel.x + 12, panel.y + 6))
 
     def _draw_hovered_tile(self, world, camera):
         mouse_x, mouse_y = pygame.mouse.get_pos()

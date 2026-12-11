@@ -7,9 +7,22 @@ from debug_items import grant_debug_items
 from item_data import get_item_properties
 from inventory import Hotbar, Inventory
 from recipes import craft_recipe, get_craftable_recipes
+from save_system import SaveSystem
+from settings_menu import (
+    get_button_rects,
+    get_confirmation_rects,
+)
 from settings import (
     CAMERA_MOVE_SPEED,
     BONUS_DROPS_BY_TILE_AND_TIER,
+    CHEST_UI_CHEST_Y,
+    CHEST_UI_HEIGHT,
+    CHEST_UI_HOTBAR_Y,
+    CHEST_UI_INVENTORY_Y,
+    CHEST_UI_SLOT_GAP,
+    CHEST_UI_SLOT_SIZE,
+    CHEST_UI_SLOT_X,
+    CHEST_UI_WIDTH,
     CRAFTING_MARGIN,
     CRAFTING_ROW_HEIGHT,
     CRAFTING_ROW_WIDTH,
@@ -52,14 +65,199 @@ class Game:
         self.cursor_count = 0
         self.item_effects = []
         self.machine_ui_position = None
+        self.chest_ui_position = None
+        self.settings_menu_open = False
+        self.settings_screen = "main"
+        self.settings_message = None
+        self.settings_save_slots = []
+        self.confirmation_action = None
+        self.confirmation_slot = None
+        self.save_system = SaveSystem()
 
     def resize_screen(self, screen_width, screen_height):
         self.camera.resize_screen(screen_width, screen_height)
         self.camera.clamp_to_world(self.world)
 
+    def _open_settings_menu(self):
+        if self.cursor_item is not None:
+            self.inventory.add(self.cursor_item, self.cursor_count)
+            self.cursor_item = None
+            self.cursor_count = 0
+        self.inventory_visible = False
+        self.machine_ui_position = None
+        self.chest_ui_position = None
+        self.drag_last_pos = None
+        self.settings_menu_open = True
+        self.settings_screen = "main"
+        self.settings_message = None
+
+    def _handle_escape(self):
+        if self.confirmation_action is not None:
+            self.confirmation_action = None
+            self.confirmation_slot = None
+            return
+        if not self.settings_menu_open:
+            self._open_settings_menu()
+            return
+        if self.settings_screen != "main":
+            self.settings_screen = "main"
+            self.settings_message = None
+            return
+        self.settings_menu_open = False
+        self.settings_message = None
+
+    def _refresh_settings_save_slots(self):
+        try:
+            self.settings_save_slots = self.save_system.get_slots()
+        except OSError as error:
+            self.settings_message = f"Could not read save slots: {error}"
+
+    def _settings_slot_info(self, slot):
+        return next(
+            (
+                info for info in self.settings_save_slots
+                if info["slot"] == slot
+            ),
+            None,
+        )
+
+    def _handle_settings_click(self, position):
+        screen_size = (self.camera.screen_width, self.camera.screen_height)
+        if self.confirmation_action is not None:
+            _, buttons = get_confirmation_rects(screen_size)
+            if buttons["confirm"].collidepoint(position):
+                self._confirm_settings_action()
+            elif buttons["cancel"].collidepoint(position):
+                self.confirmation_action = None
+                self.confirmation_slot = None
+            return
+
+        buttons = get_button_rects(screen_size, self.settings_screen)
+        button_id = next(
+            (
+                name for name, rect in buttons.items()
+                if rect.collidepoint(position)
+            ),
+            None,
+        )
+        if button_id is None:
+            return
+
+        if self.settings_screen == "main":
+            if button_id == "resume":
+                self.settings_menu_open = False
+            elif button_id == "save":
+                self.settings_screen = "save"
+                self.settings_message = None
+                self._refresh_settings_save_slots()
+            elif button_id == "load":
+                self.settings_screen = "load"
+                self.settings_message = None
+                self._refresh_settings_save_slots()
+            elif button_id == "key_config":
+                self.settings_screen = "key_config"
+                self.settings_message = None
+            return
+
+        if button_id == "back":
+            self.settings_screen = "main"
+            self.settings_message = None
+            return
+
+        if self.settings_screen == "save":
+            slot = int(button_id.rsplit("_", 1)[1])
+            slot_info = self._settings_slot_info(slot)
+            self.confirmation_action = "save"
+            self.confirmation_slot = slot
+            if slot_info is not None and slot_info["exists"]:
+                return
+            self._confirm_settings_action()
+        elif self.settings_screen == "load":
+            slot = int(button_id.rsplit("_", 1)[1])
+            slot_info = self._settings_slot_info(slot)
+            if slot_info is None or not slot_info["exists"]:
+                self.settings_message = f"Slot {slot} is empty."
+            elif not slot_info["valid"]:
+                self.settings_message = (
+                    f"Slot {slot} cannot be loaded: {slot_info['error']}"
+                )
+            else:
+                self.confirmation_action = "load"
+                self.confirmation_slot = slot
+
+    def _confirm_settings_action(self):
+        action = self.confirmation_action
+        slot = self.confirmation_slot
+        self.confirmation_action = None
+        self.confirmation_slot = None
+        if action is None or slot is None:
+            return
+
+        if action == "save":
+            try:
+                self.save_system.save_slot(slot, self._get_save_data())
+            except (OSError, TypeError, ValueError) as error:
+                self.settings_message = f"Could not save slot {slot}: {error}"
+                return
+            self.settings_message = f"Saved to slot {slot}."
+            self._refresh_settings_save_slots()
+            return
+
+        try:
+            save_data = self.save_system.load_slot(slot)
+            if save_data is None:
+                self.settings_message = f"Slot {slot} is empty."
+                return
+            self._load_save_data(save_data)
+        except (OSError, TypeError, ValueError) as error:
+            self.settings_message = f"Could not load slot {slot}: {error}"
+            return
+        self.settings_menu_open = False
+        self.settings_message = None
+
+    def _get_save_data(self):
+        return {
+            "world": self.world.to_dict(),
+            "inventory": self.inventory.to_dict(),
+            "hotbar": self.hotbar.to_dict(),
+        }
+
+    def _load_save_data(self, data):
+        if not isinstance(data, dict):
+            raise ValueError("Game save data is invalid.")
+        world_data = data.get("world")
+        inventory_data = data.get("inventory")
+        hotbar_data = data.get("hotbar")
+        world = World.from_dict(world_data)
+        inventory = Inventory.from_dict(inventory_data)
+        hotbar = Hotbar.from_dict(hotbar_data)
+
+        self.world = world
+        self.inventory = inventory
+        self.hotbar = hotbar
+        self.camera.center_on_world(self.world)
+        self.item_effects.clear()
+        self.machine_ui_position = None
+        self.chest_ui_position = None
+        self.inventory_visible = False
+        self.cursor_item = None
+        self.cursor_count = 0
+
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             self.running = False
+            return
+
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self._handle_escape()
+            return
+
+        if self.settings_menu_open:
+            if (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button == 1
+            ):
+                self._handle_settings_click(event.pos)
             return
 
         if event.type == pygame.KEYDOWN and event.key == pygame.K_p:
@@ -67,17 +265,18 @@ class Game:
             return
 
         if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
-            if self.machine_ui_position is not None:
+            if (
+                self.machine_ui_position is not None
+                or self.chest_ui_position is not None
+            ):
                 self.machine_ui_position = None
+                self.chest_ui_position = None
             else:
                 self.inventory_visible = not self.inventory_visible
             self.drag_last_pos = None
             return
 
         if self.machine_ui_position is not None:
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                self.machine_ui_position = None
-                return
             if event.type == pygame.KEYDOWN:
                 self._handle_key_down(event.key)
                 return
@@ -96,6 +295,25 @@ class Game:
                 return
             if event.type == pygame.MOUSEWHEEL:
                 self._handle_mouse_wheel(event)
+                return
+            return
+
+        if self.chest_ui_position is not None:
+            if event.type == pygame.KEYDOWN:
+                self._handle_key_down(event.key)
+                return
+            if (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button in (1, 3)
+            ):
+                shift_held = bool(
+                    pygame.key.get_mods() & pygame.KMOD_SHIFT
+                )
+                self._handle_chest_ui_click(
+                    event.pos,
+                    event.button,
+                    shift_held,
+                )
                 return
             return
 
@@ -118,11 +336,18 @@ class Game:
             self._handle_world_click(event.pos)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
             tile = self._get_tile_at_screen_position(event.pos)
-            if (
+            if tile is not None and tile.conveyor is not None:
+                self._handle_conveyor_right_click(tile)
+            elif (
                 tile is not None
-                and tile.placed_object in ("bonsai", "bonsai_dirtfilled")
+                and self.hotbar.selected_item() == "wrench"
+                and tile.machine is not None
             ):
+                self.world.rotate_object_direction(tile.x, tile.y)
+            elif tile is not None and tile.bonsai is not None:
                 self._handle_bonsai_click(tile, event.pos)
+            elif tile is not None and tile.chest is not None:
+                self.chest_ui_position = (tile.x, tile.y)
             elif tile is not None and tile.machine is not None:
                 self.machine_ui_position = (tile.x, tile.y)
             else:
@@ -142,14 +367,16 @@ class Game:
             return
 
         selected_item = self.hotbar.selected_item()
-        if tile.placed_object in ("bonsai", "bonsai_dirtfilled"):
+        if tile.bonsai is not None:
             if selected_item == "wrench":
-                bonsai = tile.bonsai
-                object_kind, _ = self.world.remove_object(tile.x, tile.y)
+                object_kind, recovered_items = self.world.remove_object(
+                    tile.x,
+                    tile.y,
+                )
                 if object_kind is not None:
-                    self.inventory.add("bonsai")
-                    if bonsai is not None and bonsai.dirt_filled:
-                        self.inventory.add("dirt", bonsai.SOIL_AMOUNT)
+                    self.inventory.add(object_kind)
+                    for item in recovered_items:
+                        self.inventory.add(item)
                 return
             if (
                 tile.bonsai is not None
@@ -164,7 +391,7 @@ class Game:
             self._handle_bonsai_click(tile, screen_position)
             return
 
-        if tile.machine is not None and selected_item == "wrench":
+        if tile.placed_object is not None and selected_item == "wrench":
             object_kind, recovered_items = self.world.remove_object(
                 tile.x,
                 tile.y,
@@ -174,9 +401,15 @@ class Game:
                 for item in recovered_items:
                     self.inventory.add(item)
                 self.machine_ui_position = None
+                self.chest_ui_position = None
+            return
+
+        if tile.conveyor is not None:
             return
 
         if tile.machine is not None and selected_item != "pickaxe":
+            return
+        if tile.placed_object is not None:
             return
 
         if tile.kind == "water":
@@ -191,7 +424,11 @@ class Game:
         if object_kind is not None:
             if tile.kind == "water":
                 return
-            if self.world.place_object(tile.x, tile.y, object_kind):
+            if self.world.place_object(
+                tile.x,
+                tile.y,
+                object_kind,
+            ):
                 self.hotbar.remove_from_slot(
                     self.hotbar.selected_index,
                     1,
@@ -200,6 +437,29 @@ class Game:
 
         if selected_item == "pickaxe":
             self._harvest_tile(tile.kind, screen_position)
+
+    def _handle_conveyor_right_click(self, tile):
+        selected_item = self.hotbar.selected_item()
+        if selected_item == "wrench":
+            self.world.rotate_object_direction(tile.x, tile.y)
+            return
+        if selected_item == "pickaxe":
+            return
+        if selected_item is None:
+            for item in self.world.take_conveyor_items(tile.x, tile.y):
+                self.inventory.add(item)
+            return
+
+        removed_item = self.hotbar.remove_from_slot(
+            self.hotbar.selected_index,
+            1,
+        )
+        if removed_item is not None:
+            self.world.insert_conveyor_item(
+                tile.x,
+                tile.y,
+                removed_item,
+            )
 
     def _handle_bonsai_click(self, tile, screen_position):
         bonsai = tile.bonsai
@@ -219,7 +479,6 @@ class Game:
         if not bonsai.dirt_filled and selected_item == "dirt":
             if bonsai.add_dirt(selected_count):
                 self.hotbar.remove_from_slot(selected_index, bonsai.SOIL_AMOUNT)
-                tile.placed_object = "bonsai_dirtfilled"
                 self.world.render_revision += 1
             return
 
@@ -343,6 +602,143 @@ class Game:
                 return
             self._click_furnace_output(tile.machine.output_items, button)
             return
+
+    def _handle_chest_ui_click(self, screen_position, button, shift_held):
+        if self.chest_ui_position is None:
+            return
+        tile = self.world.get_tile(*self.chest_ui_position)
+        if tile is None or tile.chest is None:
+            self.chest_ui_position = None
+            return
+
+        panel = pygame.Rect(
+            (self.camera.screen_width - CHEST_UI_WIDTH) // 2,
+            (self.camera.screen_height - CHEST_UI_HEIGHT) // 2,
+            CHEST_UI_WIDTH,
+            CHEST_UI_HEIGHT,
+        )
+        if not panel.collidepoint(screen_position):
+            self.chest_ui_position = None
+            return
+
+        slot_step = CHEST_UI_SLOT_SIZE + CHEST_UI_SLOT_GAP
+        for index in range(27):
+            row, column = divmod(index, 9)
+            rect = pygame.Rect(
+                panel.x + CHEST_UI_SLOT_X + column * slot_step,
+                panel.y + CHEST_UI_CHEST_Y + row * slot_step,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            if rect.collidepoint(screen_position):
+                if shift_held and button == 1:
+                    self._quick_move_chest_slot(tile.chest, index)
+                else:
+                    self._click_chest_slot(tile.chest, index, button)
+                return
+
+        for index in range(INVENTORY_COLUMNS * INVENTORY_ROWS):
+            row, column = divmod(index, INVENTORY_COLUMNS)
+            rect = pygame.Rect(
+                panel.x + CHEST_UI_SLOT_X + column * slot_step,
+                panel.y + CHEST_UI_INVENTORY_Y + row * slot_step,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            if rect.collidepoint(screen_position):
+                if shift_held and button == 1:
+                    self._quick_move_inventory_to_chest(
+                        tile.chest,
+                        index,
+                    )
+                else:
+                    self._click_inventory_slot(index, button)
+                return
+
+        for index in range(len(self.hotbar.slots)):
+            rect = pygame.Rect(
+                panel.x + CHEST_UI_SLOT_X + index * slot_step,
+                panel.y + CHEST_UI_HOTBAR_Y,
+                CHEST_UI_SLOT_SIZE,
+                CHEST_UI_SLOT_SIZE,
+            )
+            if rect.collidepoint(screen_position):
+                if shift_held and button == 1:
+                    self._quick_move_hotbar_to_chest(tile.chest, index)
+                else:
+                    self._click_hotbar_slot(index, button)
+                return
+
+    def _click_chest_slot(self, chest, index, button):
+        target = chest.slots[index]
+        if self.cursor_item is None:
+            if target is None:
+                return
+            item, count = target
+            amount = count if button == 1 else (count + 1) // 2
+            chest.slots[index] = (
+                (item, count - amount) if count > amount else None
+            )
+            self.cursor_item = item
+            self.cursor_count = amount
+            return
+
+        if target is None:
+            amount = self.cursor_count if button == 1 else 1
+            amount = min(amount, chest.STACK_LIMIT)
+            chest.slots[index] = (self.cursor_item, amount)
+            self._reduce_cursor_stack(amount)
+            return
+
+        item, count = target
+        if item == self.cursor_item:
+            amount = min(
+                self.cursor_count if button == 1 else 1,
+                chest.STACK_LIMIT - count,
+            )
+            if amount > 0:
+                chest.slots[index] = (item, count + amount)
+                self._reduce_cursor_stack(amount)
+        elif button == 1 and self.cursor_count <= chest.STACK_LIMIT:
+            chest.slots[index] = (self.cursor_item, self.cursor_count)
+            self.cursor_item = item
+            self.cursor_count = count
+
+    def _quick_move_chest_slot(self, chest, index):
+        stack = chest.slots[index]
+        if stack is None:
+            return
+        item, count = stack
+        if not self.hotbar.quick_add(item, count):
+            self.inventory.add(item, count)
+        chest.slots[index] = None
+
+    def _quick_move_inventory_to_chest(self, chest, index):
+        entries = list(self.inventory.items.items())
+        if index >= len(entries):
+            return
+        item, count = entries[index]
+        moved = self._insert_chest_stack(chest, item, count)
+        if moved:
+            self.inventory.remove(item, moved)
+
+    def _quick_move_hotbar_to_chest(self, chest, index):
+        item = self.hotbar.slots[index]
+        count = self.hotbar.counts[index]
+        if item is None:
+            return
+        moved = self._insert_chest_stack(chest, item, count)
+        if moved:
+            self.hotbar.remove_from_slot(index, moved)
+
+    @staticmethod
+    def _insert_chest_stack(chest, item, count):
+        moved = 0
+        for _ in range(count):
+            if not chest.insert_item(item):
+                break
+            moved += 1
+        return moved
 
     def _click_furnace_stack(self, items, button, slot_kind):
         if self.cursor_item is None:
@@ -685,7 +1081,9 @@ class Game:
             self.hotbar.select(key - pygame.K_1)
 
     def update(self, keys, delta_time=1 / 60):
-        self.world.update_machines(delta_time)
+        if self.settings_menu_open:
+            return
+        self.world.update_placeables(delta_time)
 
         active_effects = []
         for effect in self.item_effects:

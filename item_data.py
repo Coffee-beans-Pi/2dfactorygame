@@ -11,6 +11,7 @@ class ItemProperties:
 
 _ITEM_IDS = (
     "pickaxe",
+    "chest",
     "dirt",
     "stone",
     "sand",
